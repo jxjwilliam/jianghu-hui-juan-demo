@@ -20,17 +20,17 @@ python3 app.py
 |---|---|
 | Ollama | 默认 `http://127.0.0.1:11434`；故事模型 `jinyong:latest`，改编模型 `qwen3.5:latest`，可用 `STORY_MODEL` / `ADAPT_MODEL` 覆盖 |
 | qvoice | `~/my-voice/qwen3-clone-voices/qvoice`，声音 `yuan-zh`（本地 Qwen3-TTS，Apple Metal） |
-| 火山方舟 Seedream | 可选，默认关闭。需在 `.env` 设置 `VOLCENGINE_API_KEY` 和 `ENABLE_SEEDREAM=1` 后重启，会消耗云端额度 |
+| 火山方舟 Seedream | 可选，默认关闭。需在 `.env` 设置 `VOLCENGINE_API_KEY` 或 `ARK_API_KEY`，并设置 `ENABLE_SEEDREAM=1` 后重启，会消耗云端额度 |
 
-`.env` 由 `load_env()` 加载，支持 `VOLCENGINE_API_KEY`、`ENABLE_SEEDREAM`、`SEEDREAM_MODEL`、`STORY_MODEL`、`ADAPT_MODEL`、`PORT`。
+`.env` 由启动时的 `load_env()` 加载。生图按 `VOLCENGINE_API_KEY`、`ARK_API_KEY` 的顺序尝试认证，支持 `ENABLE_SEEDREAM`、`SEEDREAM_MODEL`、`STORY_MODEL`、`ADAPT_MODEL`、`PORT`。Agent Plan 图片接口使用专属 Base URL `https://ark.cn-beijing.volces.com/api/plan/v3/images/generations`。
 
 ## 功能
 
 - **随机创作新书**：从引子随机取题，金庸模型生成短篇 → 改编为 8–20 页（目标 16 页）分镜 JSON，失败重试一次。
-- **书架与阅读器**：侧边书架显示封面、页数、配音进度；阅读器提供上一页/下一页、键盘方向键、空格播放/暂停、自动连播。
+- **书架与阅读器**：侧边书架显示封面、页数、配音进度；每页按图片、解说词、原生音频播放器连续呈现，支持上一页/下一页、键盘方向键、空格播放/暂停、自动连播。
 - **修改本页**：编辑解说词和画面描述，保存到 `book.json` 与 `story.txt`。
 - **配音**：单页生成/重新配音、整本补齐配音、整本强制重配；逐页写入 WAV。
-- **插图（未授权默认关闭）**：调用火山方舟 Seedream 生成 2560x1440 插图，写入 `<页号>.jpg` 和提示词记录。
+- **插图（未授权默认关闭）**：调用火山方舟 Seedream 生成 2560x1440 插图，写入 `<页号>.jpg` 和提示词记录；支持单页生成、整本补齐和重绘。
 - **异步任务**：耗时操作以后台任务运行，前端轮询 `/api/jobs/<id>` 显示进度。
 
 ## 数据存储
@@ -47,7 +47,7 @@ books/001/
   0.prompt.txt  # 插图提示词（若已生成）
 ```
 
-当前本地示例：`books/001`《雨夜三声》，16 页，16/16 已配音，插图未生成（Seedream 未启用）。
+当前本地示例：`books/001`《雨夜三声》，16 页，16/16 已配音，16/16 已生成插图。
 
 ## HTTP API
 

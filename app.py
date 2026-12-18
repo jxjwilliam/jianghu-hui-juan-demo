@@ -9,21 +9,6 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
-root = ROOT / 'books'
-QVOICE = Path.home() / 'my-voice/qwen3-clone-voices/qvoice'
-VOICE = 'yuan-zh'
-OLLAMA = 'http://127.0.0.1:11434'
-STORY_MODEL = os.environ.get('STORY_MODEL', 'jinyong:latest')
-ADAPT_MODEL = os.environ.get('ADAPT_MODEL', 'qwen3.5:latest')
-ARK_URL = 'https://ark.cn-beijing.volces.com/api/plan/v3/images/generations'
-SEEDREAM_MODEL = os.environ.get('SEEDREAM_MODEL', 'doubao-seedream-5.0-flash')
-SEEDREAM_ENABLED = os.environ.get('ENABLE_SEEDREAM') == '1'
-PAPER_SEEDS = ['渡口的一把破伞', '镖局收到的空箱', '雪夜无人敲响的钟', '茶棚里的一碗冷面', '戏台上的一柄真剑']
-
-lock = threading.Lock()
-tts_lock = threading.Lock()
-image_lock = threading.Lock()
-jobs = {}
 
 
 def load_env():
@@ -39,6 +24,22 @@ def load_env():
 
 
 load_env()
+
+root = ROOT / 'books'
+QVOICE = Path.home() / 'my-voice/qwen3-clone-voices/qvoice'
+VOICE = 'yuan-zh'
+OLLAMA = 'http://127.0.0.1:11434'
+STORY_MODEL = os.environ.get('STORY_MODEL', 'jinyong:latest')
+ADAPT_MODEL = os.environ.get('ADAPT_MODEL', 'qwen3.5:latest')
+ARK_URL = 'https://ark.cn-beijing.volces.com/api/plan/v3/images/generations'
+SEEDREAM_MODEL = os.environ.get('SEEDREAM_MODEL', 'doubao-seedream-5.0-flash')
+SEEDREAM_ENABLED = os.environ.get('ENABLE_SEEDREAM') == '1'
+PAPER_SEEDS = ['渡口的一把破伞', '镖局收到的空箱', '雪夜无人敲响的钟', '茶棚里的一碗冷面', '戏台上的一柄真剑']
+
+lock = threading.Lock()
+tts_lock = threading.Lock()
+image_lock = threading.Lock()
+jobs = {}
 
 
 # ---------------------------------------------------------------- storage
@@ -294,12 +295,21 @@ def seedream_prompt(scene):
     return f'{STYLE_PREFIX}画面内容：{scene}。{STYLE_SUFFIX}'
 
 
+def seedream_keys():
+    keys = []
+    for name in ('VOLCENGINE_API_KEY', 'ARK_API_KEY'):
+        value = os.environ.get(name, '').strip()
+        if value and value not in keys:
+            keys.append(value)
+    return keys
+
+
 def generate_image(bid, i):
     if not SEEDREAM_ENABLED:
         raise PermissionError('云端 Seedream 生图尚未授权启用。此功能会消耗火山方舟额度，需要用户确认后手动设置 ENABLE_SEEDREAM=1 再重启。')
-    key = os.environ.get('VOLCENGINE_API_KEY', '').strip()
-    if not key:
-        raise RuntimeError('未在 .env 中找到 VOLCENGINE_API_KEY')
+    keys = seedream_keys()
+    if not keys:
+        raise RuntimeError('未在 .env 中找到 VOLCENGINE_API_KEY 或 ARK_API_KEY')
     d = book_dir(bid)
     book = load_book(d)
     pages = book.get('pages', [])
@@ -313,16 +323,25 @@ def generate_image(bid, i):
             'size': '2560x1440',
             'response_format': 'url',
         }).encode('utf-8')
-        req = Request(ARK_URL, body, {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + key,
-        })
-        try:
-            with urlopen(req, timeout=180) as r:
-                data = json.load(r)
-        except HTTPError as e:
-            detail = e.read().decode('utf-8', 'replace')[:500]
-            raise RuntimeError(f'Seedream 请求失败 {e.code}: {detail}')
+        data = None
+        auth_errors = []
+        for key in keys:
+            req = Request(ARK_URL, body, {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + key,
+            })
+            try:
+                with urlopen(req, timeout=180) as r:
+                    data = json.load(r)
+                break
+            except HTTPError as e:
+                detail = e.read().decode('utf-8', 'replace')[:300]
+                if e.code in (401, 403):
+                    auth_errors.append(f'{e.code}: {detail}')
+                    continue
+                raise RuntimeError(f'Seedream 请求失败 {e.code}: {detail}')
+        if data is None:
+            raise RuntimeError('Seedream 认证失败，已按 VOLCENGINE_API_KEY、ARK_API_KEY 顺序尝试：' + ' | '.join(auth_errors))
         url = (data.get('data') or [{}])[0].get('url')
         if not url:
             raise RuntimeError(f'Seedream 未返回图片地址: {str(data)[:200]}')
@@ -527,8 +546,11 @@ main{flex:1;height:100%;overflow-y:auto;padding:26px 30px 40px;display:flex;flex
 .placeholder .tag{font-size:12px;letter-spacing:4px;color:#8a6c4b;border:1px solid #b49a72;padding:3px 10px;border-radius:999px;margin-bottom:12px;background:rgba(255,250,238,.7)}
 .placeholder .scene{font-size:18px;line-height:1.8;max-width:680px;color:#4b3624;background:rgba(255,250,238,.72);padding:8px 14px;border-radius:4px}
 .placeholder .hint{position:absolute;bottom:12px;font-size:11px;color:#967b59;letter-spacing:1px}
-.caption{margin:16px 4px 6px;font-size:22px;line-height:1.95;text-align:justify;letter-spacing:1px;text-indent:2em;min-height:86px}
+.narration{margin:16px 4px 6px;padding:14px 16px 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:rgba(255,250,238,.38)}
+.section-label{font-size:12px;color:#8a6843;letter-spacing:3px;margin-bottom:4px}
+.caption{margin:0;font-size:22px;line-height:1.95;text-align:justify;letter-spacing:1px;text-indent:2em;min-height:86px}
 .caption .num{color:var(--red);font-weight:700;margin-right:4px}
+.page-audio{width:100%;height:34px;margin-top:10px;accent-color:var(--red)}
 .controls{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;flex-wrap:wrap}
 .nav{display:flex;gap:8px;align-items:center}
 .pager{color:#e3cca7;font-size:13px;letter-spacing:1px;min-width:110px;text-align:center}
@@ -637,7 +659,7 @@ function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 async function openBook(id){
   try{
     S.book = await api('/api/books/'+encodeURIComponent(id));
-    S.idx = 0; S.busy=false; $('audio').pause();
+    S.idx = 0; S.busy=false; if($('audio')) $('audio').pause(); if($('page-audio')) $('page-audio').pause();
     renderShelf(); renderReader();
   }catch(e){ toast(e.message); }
 }
@@ -660,7 +682,11 @@ function renderReader(){
     <div class="book">
       <div class="page-head"><span>第 ${S.idx+1} 页 / 共 ${n} 页</span><span>江湖绘卷</span></div>
       <div class="art" id="art"></div>
-      <div class="caption"><span class="num">${toCN(S.idx+1)}、</span>${esc(p.text)}</div>
+      <div class="narration">
+        <div class="section-label">解 说</div>
+        <div class="caption"><span class="num">${toCN(S.idx+1)}、</span>${esc(p.text)}</div>
+        <audio class="page-audio" id="page-audio" controls preload="metadata" ${p.has_audio&&p.audio_url?`src="${p.audio_url}"`:''}></audio>
+      </div>
       <div class="controls">
         <div class="nav">
           <button class="btn ghost small" id="btn-prev" ${S.idx===0?'disabled':''}>◀ 上一页</button>
@@ -715,22 +741,21 @@ function bindReader(){
   $('btn-redo-all').onclick=()=>{ if(confirm('确定要重新生成整本书的配音吗？')) runTTS(true, true); };
   if($('btn-ill')) $('btn-ill').onclick=()=>runIllustrate(false);
   if($('btn-ill-all')) $('btn-ill-all').onclick=()=>runIllustrate(true);
+  const pageAudio=$('page-audio');
+  if(pageAudio) pageAudio.onended=()=>{ if(S.autoplay && S.book && S.idx < S.book.pages.length-1) go(1); };
 }
 function go(delta){
   const n=S.book.pages.length, nxt=S.idx+delta;
   if(nxt<0||nxt>=n) return;
-  S.idx=nxt; $('audio').pause(); renderReader();
+  S.idx=nxt; if($('audio')) $('audio').pause(); if($('page-audio')) $('page-audio').pause(); renderReader();
   if(S.autoplay) playCurrent();
 }
 function playCurrent(){
-  const p=S.book.pages[S.idx], a=$('audio');
+  const p=S.book.pages[S.idx], a=$('page-audio');
   if(!p.has_audio||!p.audio_url){ toast('本页尚未配音'); return; }
   a.src=p.audio_url;
   a.play().catch(e=>toast('播放失败：'+e.message));
 }
-$('audio').addEventListener('ended',()=>{
-  if(S.autoplay && S.book && S.idx < S.book.pages.length-1){ go(1); }
-});
 async function runTTS(all, force){
   if(S.busy) return;
   S.busy=true; renderReader();
@@ -793,7 +818,7 @@ document.addEventListener('keydown',e=>{
   if(!S.book||$('edit-mask').classList.contains('show')) return;
   if(e.key==='ArrowLeft') go(-1);
   if(e.key==='ArrowRight') go(1);
-  if(e.key===' '){ e.preventDefault(); const a=$('audio'); if(a.paused) playCurrent(); else a.pause(); }
+  if(e.key===' '){ e.preventDefault(); const a=$('page-audio'); if(a && a.paused) playCurrent(); else if(a) a.pause(); }
 });
 loadBooks().then(()=>{ if(S.books.length) openBook(S.books[0].id); }).catch(e=>toast(e.message));
 </script>
