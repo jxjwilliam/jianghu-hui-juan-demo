@@ -5,10 +5,12 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
+DEMO_ROOT = Path('/Users/william.jiang/Samsung/playground-2026/Codex/volcengine/outputs')
+VOLCENGINE_COMMAND = Path('/Volumes/SamsungT7/playground-2026/Codex/volcengine/volcengine.command')
 
 
 def load_env():
@@ -135,6 +137,36 @@ def book_detail(bid):
     }
 
 
+def demo_items():
+    if not DEMO_ROOT.is_dir():
+        return []
+    allowed = {
+        '.png': '图片', '.jpg': '图片', '.jpeg': '图片', '.webp': '图片',
+        '.mp3': '音频', '.wav': '音频', '.txt': '文本', '.json': 'JSON',
+        '.html': '网页 Demo', '.py': 'Python Demo',
+    }
+    items = []
+    for f in sorted(DEMO_ROOT.iterdir(), key=lambda x: x.name.lower()):
+        if f.is_file() and f.suffix.lower() in allowed:
+            items.append({'name': f.name, 'kind': allowed[f.suffix.lower()], 'url': '/api/demos/file/' + f.name})
+    return items
+
+
+def demo_file(name):
+    path = (DEMO_ROOT / unquote(name)).resolve()
+    if path.parent != DEMO_ROOT.resolve() or not path.is_file():
+        raise KeyError('Demo 文件不存在')
+    return path
+
+
+def start_volcengine_demo():
+    if not VOLCENGINE_COMMAND.is_file():
+        raise RuntimeError(f'找不到火山引擎启动命令：{VOLCENGINE_COMMAND}')
+    subprocess.Popen(['/bin/zsh', str(VOLCENGINE_COMMAND)], cwd=str(VOLCENGINE_COMMAND.parent),
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return 'http://127.0.0.1:49185/'
+
+
 # ---------------------------------------------------------------- jobs
 def start_job(fn):
     jid = secrets.token_hex(6)
@@ -248,7 +280,8 @@ def create_book(update=None):
         raise RuntimeError('金庸模型没有返回内容')
     (d / 'raw.txt').write_text(raw, encoding='utf-8')
     update('本地模型正在改编成小人书分镜…')
-    book = adapt(d, update=update)
+    target_pages = random.randint(10, 20)
+    book = adapt(d, target_pages=target_pages, update=update)
     return {'id': d.name, 'title': book['title'], 'pages': len(book['pages'])}
 
 
@@ -287,12 +320,22 @@ def tts_all(bid, update, force=False):
 
 
 # ---------------------------------------------------------------- Seedream (gated)
-STYLE_PREFIX = '中国传统经典连环画《三国演义》风格，黑白白描，钢笔细线勾勒，传统人物绣像与衣纹，古典建筑山水细节丰富，横幅构图，泛黄纸张质感。'
-STYLE_SUFFIX = '画面中不要出现任何文字、标题、印章或水印。'
+STYLE_PREFIX = '中国传统经典连环画《三国演义》风格，严格黑白，不加彩色或彩色光照，黑白白描，钢笔细线勾勒，传统人物绣像与衣纹，古典建筑山水细节丰富，横幅构图，泛黄旧书纸张，墨线深浅和轻微印刷磨损，像《雨夜三声》第一页。'
+STYLE_SUFFIX = '严格禁止任何彩色、彩色服装、彩色背景、文字、标题、对白、印章或水印，只保留黑白墨线与旧书纸张层次。'
 
 
-def seedream_prompt(scene):
-    return f'{STYLE_PREFIX}画面内容：{scene}。{STYLE_SUFFIX}'
+def seedream_prompt(scene, characters=()):
+    if isinstance(characters, dict):
+        characters = [{'name': k, 'appearance': v} for k, v in characters.items()]
+    character_notes = [
+        f"{c.get('name')}固定造型：{c.get('appearance')}"
+        for c in characters
+        if c.get('name') and c.get('name') in scene
+    ]
+    continuity = '；'.join(character_notes)
+    if continuity:
+        continuity = f'人物造型必须保持一致：{continuity}。'
+    return f'{STYLE_PREFIX}{continuity}画面内容：{scene}。{STYLE_SUFFIX}'
 
 
 def seedream_keys():
@@ -315,7 +358,15 @@ def generate_image(bid, i):
     pages = book.get('pages', [])
     if not (0 <= i < len(pages)):
         raise KeyError('页码不存在')
-    prompt = seedream_prompt(pages[i]['scene'])
+    characters = book.get('characters', [])
+    if not characters:
+        cp = d / 'characters.json'
+        if cp.exists():
+            try:
+                characters = json.loads(cp.read_text(encoding='utf-8'))
+            except Exception:
+                characters = []
+    prompt = seedream_prompt(pages[i]['scene'], characters)
     with image_lock:
         body = json.dumps({
             'model': SEEDREAM_MODEL,
@@ -409,8 +460,24 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == '/' or path == '/index.html':
                 return self._send(200, PAGE, 'text/html; charset=utf-8')
+            if path == '/demos':
+                return self._send(200, DEMO_PAGE, 'text/html; charset=utf-8')
             if path == '/api/books':
                 return self._send(200, {'books': book_list(), 'seedream_enabled': SEEDREAM_ENABLED})
+            if path == '/api/demos':
+                return self._send(200, {'items': demo_items()})
+            if path == '/api/demos/start':
+                return self._send(200, {'url': start_volcengine_demo(), 'command': str(VOLCENGINE_COMMAND)})
+            m = re.fullmatch(r'/api/demos/file/(.+)', path)
+            if m:
+                f = demo_file(m.group(1))
+                ctype = {
+                    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+                    '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.txt': 'text/plain; charset=utf-8',
+                    '.json': 'application/json; charset=utf-8', '.html': 'text/html; charset=utf-8',
+                    '.py': 'text/plain; charset=utf-8',
+                }[f.suffix.lower()]
+                return self._file(f, ctype)
             m = re.fullmatch(r'/api/books/([^/]+)', path)
             if m:
                 return self._send(200, book_detail(m.group(1)))
@@ -505,6 +572,7 @@ PAGE = r'''<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>江湖绘卷</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%239b2c21'/%3E%3Crect x='7' y='7' width='50' height='50' rx='7' fill='none' stroke='%23f4ead7' stroke-width='3'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-size='34' font-family='serif' fill='%23f4ead7'%3E卷%3C/text%3E%3C/svg%3E">
 <style>
 :root{--paper:#f4ead7;--paper2:#e8dcc3;--ink:#2b2018;--red:#9b2c21;--gold:#a67c3d;--line:#c9b892}
 *{box-sizing:border-box}
@@ -514,9 +582,18 @@ button{font-family:inherit;cursor:pointer}
 button:disabled{cursor:not-allowed;opacity:.45}
 aside{width:270px;min-width:270px;height:100%;background:linear-gradient(180deg,#2f2119,#241812);border-right:1px solid #5b4330;display:flex;flex-direction:column;color:#f3e6cf}
 .brand{padding:22px 20px 14px;border-bottom:1px solid #5b4330}
-.brand h1{margin:0;font-size:27px;letter-spacing:5px;color:#f7d99b;font-weight:700}
+.brand h1{margin:0;font-size:27px;letter-spacing:5px;color:#f7d99b;font-weight:700;display:flex;align-items:center;gap:9px}
+.brand-mark{width:34px;height:34px;border:2px solid #d96a54;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:#f7d99b;font-size:22px;letter-spacing:0;line-height:1;box-shadow:inset 0 0 0 2px #6d2d22}
 .brand p{margin:6px 0 0;font-size:12px;color:#bfa98a;letter-spacing:1.5px}
 .side-actions{padding:14px 14px 10px;display:flex;flex-direction:column;gap:8px}
+.voice-entry{margin:4px 14px 12px;padding:10px 11px;border:1px solid #5b4330;border-radius:7px;background:#2a1d16;color:#d8c09b;font-size:12px;line-height:1.55}
+.voice-entry b{display:block;color:#f0d39c;font-size:13px;margin-bottom:3px}
+.voice-entry code{display:block;color:#b49a7b;font-size:10px;word-break:break-all;margin-top:4px}
+.demo-entry{margin:4px 14px 12px;padding:10px 11px;border:1px solid #5b4330;border-radius:7px;background:#2a1d16;color:#d8c09b;font-size:12px;line-height:1.55}
+.demo-entry b{display:block;color:#f0d39c;font-size:13px;margin-bottom:5px}
+.demo-list{display:flex;flex-direction:column;gap:3px;max-height:180px;overflow:auto}
+.demo-list a{color:#cdb38d;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+.demo-list a:hover{color:#fff0ca}
 .btn{border:1px solid var(--gold);background:linear-gradient(180deg,#b73326,#842018);color:#fff6e6;border-radius:8px;padding:10px 12px;font-size:14px;letter-spacing:1px}
 .btn:hover:not(:disabled){filter:brightness(1.1)}
 .btn.ghost{background:transparent;color:#e9d4ae;border-color:#7d6246}
@@ -547,9 +624,9 @@ main{flex:1;height:100%;overflow-y:auto;padding:26px 30px 40px;display:flex;flex
 .placeholder .scene{font-size:18px;line-height:1.8;max-width:680px;color:#4b3624;background:rgba(255,250,238,.72);padding:8px 14px;border-radius:4px}
 .placeholder .hint{position:absolute;bottom:12px;font-size:11px;color:#967b59;letter-spacing:1px}
 .narration{margin:16px 4px 6px;padding:14px 16px 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:rgba(255,250,238,.38)}
-.section-label{font-size:12px;color:#8a6843;letter-spacing:3px;margin-bottom:4px}
-.caption{margin:0;font-size:22px;line-height:1.95;text-align:justify;letter-spacing:1px;text-indent:2em;min-height:86px}
-.caption .num{color:var(--red);font-weight:700;margin-right:4px}
+.section-label{display:none}
+.caption{margin:0;font-size:18px;line-height:1.85;text-align:justify;letter-spacing:.8px;text-indent:2em;min-height:70px;color:#4b3624}
+.caption .num{color:inherit;font-weight:700;margin-right:4px}
 .page-audio{width:100%;height:34px;margin-top:10px;accent-color:var(--red)}
 .controls{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;flex-wrap:wrap}
 .nav{display:flex;gap:8px;align-items:center}
@@ -577,10 +654,27 @@ main{flex:1;height:100%;overflow-y:auto;padding:26px 30px 40px;display:flex;flex
 </head>
 <body>
 <aside>
-  <div class="brand"><h1>江湖绘卷</h1><p>AI 武侠评书连环画工坊</p></div>
+  <div class="brand"><h1><span class="brand-mark">卷</span>江湖绘卷</h1><p>AI 武侠评书连环画工坊</p></div>
   <div class="side-actions">
     <button class="btn" id="btn-create">✦ 随机创作新书</button>
     <button class="btn ghost" id="btn-refresh">刷新书架</button>
+  </div>
+  <div class="voice-entry" title="GPT-SoVITS 训练权重目录">
+    <b>声音模型</b>
+    <div>GPT‑SoVITS 权重目录</div>
+    <code>/Users/william.jiang/my-tests/poc-wuxia/yuan_kuocheng-5/</code>
+    <div>当前配音：Qwen3‑TTS · yuan-zh</div>
+  </div>
+  <div class="voice-entry" title="火山引擎工具目录">
+    <b>火山引擎工具</b>
+    <code>/Users/william.jiang/Samsung/playground-2026/Codex/volcengine</code>
+    <div>Seedream 配置与调用工具</div>
+    <button class="btn ghost small" id="btn-volc-path">复制目录路径</button>
+  </div>
+  <div class="demo-entry">
+    <b>参考 Demos</b>
+    <div>在独立页面查看火山引擎 outputs</div>
+    <button class="btn ghost small" id="btn-demo-start">启动并打开 Demos</button>
   </div>
   <div class="shelf-title">我的书架</div>
   <div class="shelf" id="shelf"></div>
@@ -674,16 +768,14 @@ function renderReader(){
     <div class="topbar">
       <div><h2>${esc(b.title)}</h2><div class="sub">江湖绘卷 · 共 ${n} 页</div></div>
       <div class="top-actions">
-        <button class="btn small" id="btn-tts-all">生成全部配音</button>
-        ${S.seedreamEnabled?'<button class="btn small" id="btn-ill-all">绘制全部插图</button>':''}
-        <button class="btn ghost small" id="btn-redo-all">全部重新配音</button>
+        ${b.pages.some(p=>!p.has_audio)?'<button class="btn small" id="btn-tts-all">补齐缺少的配音</button>':''}
+        ${S.seedreamEnabled&&b.pages.some(p=>!p.has_image)?'<button class="btn small" id="btn-ill-all">补齐缺少的插图</button>':''}
       </div>
     </div>
     <div class="book">
       <div class="page-head"><span>第 ${S.idx+1} 页 / 共 ${n} 页</span><span>江湖绘卷</span></div>
       <div class="art" id="art"></div>
       <div class="narration">
-        <div class="section-label">解 说</div>
         <div class="caption"><span class="num">${toCN(S.idx+1)}、</span>${esc(p.text)}</div>
         <audio class="page-audio" id="page-audio" controls preload="metadata" ${p.has_audio&&p.audio_url?`src="${p.audio_url}"`:''}></audio>
       </div>
@@ -695,10 +787,10 @@ function renderReader(){
         </div>
         <div class="sound">
           <button class="btn small" id="btn-play" ${p.has_audio?'':'disabled'}>${p.has_audio?'▶ 播放本页':'尚未配音'}</button>
-          <button class="btn ghost small" id="btn-tts" ${S.busy?'disabled':''}>${p.has_audio?'重新配音':'生成配音'}</button>
+          ${p.has_audio?'':'<button class="btn ghost small" id="btn-tts" '+(S.busy?'disabled':'')+'>生成配音</button>'}
           <label class="toggle"><input type="checkbox" id="chk-auto" ${S.autoplay?'checked':''}>自动连播</label>
           <button class="btn ghost small" id="btn-edit">修改本页</button>
-          <button class="btn ghost small" id="btn-ill" ${S.seedreamEnabled?'':'disabled'} title="${S.seedreamEnabled?'':'云端绘图未授权启用'}">${p.has_image?'重绘插图':'生成插图'}</button>
+          ${!S.seedreamEnabled?'':`<button class="btn ghost small" id="btn-ill">${p.has_image?'重新绘图':'生成插图'}</button>`}
         </div>
       </div>
       <div id="status"></div>
@@ -736,9 +828,8 @@ function bindReader(){
   $('btn-play').onclick=()=>playCurrent();
   $('btn-edit').onclick=openEdit;
   $('chk-auto').onchange=e=>{ S.autoplay=e.target.checked; };
-  $('btn-tts').onclick=()=>runTTS(false);
-  $('btn-tts-all').onclick=()=>runTTS(true, false);
-  $('btn-redo-all').onclick=()=>{ if(confirm('确定要重新生成整本书的配音吗？')) runTTS(true, true); };
+  if($('btn-tts')) $('btn-tts').onclick=()=>runTTS(false);
+  if($('btn-tts-all')) $('btn-tts-all').onclick=()=>runTTS(true, false);
   if($('btn-ill')) $('btn-ill').onclick=()=>runIllustrate(false);
   if($('btn-ill-all')) $('btn-ill-all').onclick=()=>runIllustrate(true);
   const pageAudio=$('page-audio');
@@ -814,6 +905,15 @@ $('btn-create').onclick=async()=>{
   finally{ S.busy=false; btn.disabled=false; btn.textContent='✦ 随机创作新书'; }
 };
 $('btn-refresh').onclick=()=>loadBooks().then(()=>toast('书架已刷新'));
+$('btn-volc-path').onclick=async()=>{
+  const path='/Users/william.jiang/Samsung/playground-2026/Codex/volcengine';
+  try{ await navigator.clipboard.writeText(path); toast('已复制火山引擎工具目录路径'); }
+  catch(e){ toast(path); }
+};
+$('btn-demo-start').onclick=async()=>{
+  try{ const d=await api('/api/demos/start'); window.open(d.url,'_blank'); toast('已启动火山引擎 Demos'); }
+  catch(e){ toast(e.message); }
+};
 document.addEventListener('keydown',e=>{
   if(!S.book||$('edit-mask').classList.contains('show')) return;
   if(e.key==='ArrowLeft') go(-1);
@@ -824,6 +924,21 @@ loadBooks().then(()=>{ if(S.books.length) openBook(S.books[0].id); }).catch(e=>t
 </script>
 </body>
 </html>'''
+
+
+DEMO_PAGE = r'''<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>火山引擎参考 Demos</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%239b2c21'/%3E%3Crect x='7' y='7' width='50' height='50' rx='7' fill='none' stroke='%23f4ead7' stroke-width='3'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-size='34' font-family='serif' fill='%23f4ead7'%3E卷%3C/text%3E%3C/svg%3E">
+<style>
+body{margin:0;background:#241a14;color:#f4ead7;font-family:"Songti SC","STSong",serif}
+header{padding:28px 5vw;border-bottom:1px solid #624832;background:#2f2119}h1{margin:0;color:#f4d79c;letter-spacing:4px;display:flex;align-items:center;gap:10px}.mark{width:36px;height:36px;border:2px solid #d96a54;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:#f4d79c;font-size:23px;letter-spacing:0}header p{color:#c6aa83;margin:8px 0 0}
+main{width:min(1300px,90vw);margin:28px auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+article{background:#f4ead7;color:#2b2018;border-radius:8px;padding:12px;box-shadow:0 8px 24px #0006}article img,article audio{width:100%;border-radius:5px}h2{font-size:17px;margin:8px 0;color:#6d2d22;word-break:break-all}p,pre{font-family:inherit;white-space:pre-wrap;word-break:break-word;line-height:1.65;font-size:13px}pre{max-height:260px;overflow:auto;background:#ede0c7;padding:9px;border-radius:4px}a{color:#8d3425}
+.empty{padding:50px;text-align:center;color:#c8ad86}
+</style></head><body><header><h1><span class="mark">卷</span>火山引擎参考 Demos</h1><p>来自 /Users/william.jiang/Samsung/playground-2026/Codex/volcengine/outputs，仅用于参考浏览</p></header><main><div id="grid" class="grid"><div class="empty">正在读取 Demos…</div></div></main>
+<script>
+async function load(){const grid=document.getElementById('grid');try{const d=await fetch('/api/demos').then(r=>r.json());grid.innerHTML='';for(const x of d.items){const a=document.createElement('article'), url=x.url;const title=document.createElement('h2');title.textContent=x.name;a.append(title);if(x.kind==='图片'){const i=document.createElement('img');i.src=url;i.loading='lazy';a.append(i)}else if(x.kind==='音频'){const au=document.createElement('audio');au.controls=true;au.src=url;a.append(au)}else if(x.kind==='网页 Demo'){const link=document.createElement('a');link.href=url;link.target='_blank';link.textContent='在新标签页打开 HTML Demo';a.append(link)}else{const pre=document.createElement('pre');fetch(url).then(r=>r.text()).then(t=>pre.textContent=t.slice(0,12000));a.append(pre)}grid.append(a)}if(!d.items.length)grid.innerHTML='<div class="empty">暂无可展示文件</div>'}catch(e){grid.innerHTML='<div class="empty">Demos 读取失败</div>'}}load();
+</script></body></html>'''
 
 
 def main():
