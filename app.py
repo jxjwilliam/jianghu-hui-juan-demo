@@ -659,6 +659,7 @@ main{flex:1;height:100%;overflow-y:auto;padding:26px 30px 40px;display:flex;flex
 .panel .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#2d1e15;color:#fbf0d9;border:1px solid #8a6b47;padding:10px 18px;border-radius:8px;font-size:14px;z-index:80;opacity:0;transition:opacity .2s;pointer-events:none;max-width:80vw}
 .toast.show{opacity:1}
+.mobile-player{display:none}
 @media(max-width:820px){
   html,body{height:auto;min-height:100%;overflow-x:hidden;overflow-y:auto}
   body{display:block}
@@ -687,9 +688,24 @@ main{flex:1;height:100%;overflow-y:auto;padding:26px 30px 40px;display:flex;flex
   .narration{margin:10px 0 4px;padding:0;background:transparent;border:0}
   .page-audio{height:34px;margin-top:8px}
   .controls{margin-top:10px;gap:8px}
+  .controls .nav,.controls .sound #btn-tts,.controls .sound #btn-edit,.controls .sound #btn-ill,.controls .sound #chk-auto{display:none}
+  .controls .sound{width:100%;justify-content:center}
+  .controls .sound #btn-play{display:block;width:100%;font-size:15px;padding:10px}
+  .top-actions{display:none}
   .pager{font-size:12px;min-width:80px}
   .nav .btn{padding:7px 9px;font-size:12px}
   #status{font-size:12px}
+  .mobile-player{position:fixed;inset:0;z-index:100;background:#17100c;color:#f4ead7;display:none;flex-direction:column;padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom);overflow:auto}
+  .mobile-player.show{display:flex}
+  .mobile-player-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0}
+  .mobile-player-title{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mobile-player-page{color:#bda27e;font-size:12px;white-space:nowrap}
+  .mobile-player-art{width:100%;aspect-ratio:16/9;background:#e9ddc7;border:1px solid #9b7d53;display:flex;align-items:center;justify-content:center;overflow:hidden;margin-top:8px}
+  .mobile-player-art img{width:100%;height:100%;object-fit:cover}
+  .mobile-player-caption{font-size:18px;line-height:1.9;text-align:justify;padding:18px 6px;flex:1}
+  .mobile-player audio{width:100%;height:38px;margin:8px 0 12px}
+  .mobile-player-actions{display:flex;gap:8px;padding:0 0 14px}
+  .mobile-player-actions .btn{flex:1;padding:11px 8px;font-size:14px}
 }
 </style>
 </head>
@@ -750,6 +766,19 @@ main{flex:1;height:100%;overflow-y:auto;padding:26px 30px 40px;display:flex;flex
 </div>
 <div class="toast" id="toast"></div>
 <audio id="audio"></audio>
+<div class="mobile-player" id="mobile-player" aria-hidden="true">
+  <div class="mobile-player-bar">
+    <button class="btn ghost small" id="mobile-back">‹ 返回</button>
+    <div class="mobile-player-title" id="mobile-title"></div>
+    <div class="mobile-player-page" id="mobile-page"></div>
+  </div>
+  <div class="mobile-player-art" id="mobile-art"></div>
+  <div class="mobile-player-caption" id="mobile-caption"></div>
+  <audio id="mobile-audio" controls preload="metadata"></audio>
+  <div class="mobile-player-actions">
+    <button class="btn" id="mobile-pause">Ⅱ 暂停</button>
+  </div>
+</div>
 <script>
 const S = {books:[], book:null, idx:0, seedreamEnabled:false, autoplay:false, busy:false, pollTimer:null};
 const $ = id => document.getElementById(id);
@@ -878,7 +907,7 @@ function bindReader(){
   const p=S.book.pages[S.idx], n=S.book.pages.length;
   $('btn-prev').onclick=()=>go(-1);
   $('btn-next').onclick=()=>go(1);
-  $('btn-play').onclick=()=>playCurrent();
+  $('btn-play').onclick=()=>isMobile()?openMobilePlayer():playCurrent();
   $('btn-edit').onclick=openEdit;
   $('chk-auto').onchange=e=>{ S.autoplay=e.target.checked; };
   if($('btn-tts')) $('btn-tts').onclick=()=>runTTS(false);
@@ -887,6 +916,28 @@ function bindReader(){
   if($('btn-ill-all')) $('btn-ill-all').onclick=()=>runIllustrate(true);
   const pageAudio=$('page-audio');
   if(pageAudio) pageAudio.onended=()=>{ if(S.autoplay && S.book && S.idx < S.book.pages.length-1) go(1); };
+}
+function isMobile(){ return window.matchMedia('(max-width: 820px)').matches; }
+function openMobilePlayer(){
+  const panel=$('mobile-player');
+  panel.classList.add('show'); panel.setAttribute('aria-hidden','false');
+  renderMobilePage();
+  $('mobile-pause').textContent='Ⅱ 暂停';
+  const a=$('mobile-audio');
+  a.play().catch(()=>toast('请点击播放按钮开始自动播放'));
+}
+function closeMobilePlayer(){
+  const a=$('mobile-audio'); a.pause();
+  $('mobile-player').classList.remove('show'); $('mobile-player').setAttribute('aria-hidden','true');
+}
+function renderMobilePage(){
+  const p=S.book.pages[S.idx], panel=$('mobile-player'), art=$('mobile-art');
+  $('mobile-title').textContent=S.book.title;
+  $('mobile-page').textContent=`${S.idx+1} / ${S.book.pages.length}`;
+  $('mobile-caption').innerHTML=`<span class="num">${toCN(S.idx+1)}、</span>${esc(p.text)}`;
+  art.innerHTML=p.has_image&&p.image_url?`<img src="${p.image_url}" alt="第 ${S.idx+1} 页插图">`:`<div class="scene">${esc(p.scene)}</div>`;
+  const a=$('mobile-audio'); a.src=p.has_audio&&p.audio_url?p.audio_url:'';
+  a.onended=()=>{ if(S.idx<S.book.pages.length-1){ S.idx++; renderMobilePage(); a.play().catch(()=>{}); } else { $('mobile-pause').textContent='已播放完'; } };
 }
 function go(delta){
   const n=S.book.pages.length, nxt=S.idx+delta;
@@ -959,6 +1010,8 @@ $('btn-create').onclick=async()=>{
 };
 $('btn-refresh').onclick=()=>loadBooks().then(()=>toast('书架已刷新'));
 $('btn-ancillary').onclick=toggleAncillary;
+$('mobile-back').onclick=closeMobilePlayer;
+$('mobile-pause').onclick=()=>{ const a=$('mobile-audio'); if(a.paused){ a.play(); $('mobile-pause').textContent='Ⅱ 暂停'; }else{ a.pause(); $('mobile-pause').textContent='▶ 继续'; } };
 $('btn-volc-path').onclick=async()=>{
   const path='/Users/william.jiang/Samsung/playground-2026/Codex/volcengine';
   try{ await navigator.clipboard.writeText(path); toast('已复制火山引擎工具目录路径'); }
