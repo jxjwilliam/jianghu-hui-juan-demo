@@ -971,7 +971,8 @@ def main():
     server = None
     for p in range(port, port + 20):
         try:
-            server = ThreadingHTTPServer(('127.0.0.1', p), Handler)
+            host = os.environ.get('HOST', '0.0.0.0')
+            server = ThreadingHTTPServer((host, p), Handler)
             port = p
             break
         except OSError:
