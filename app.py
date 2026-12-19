@@ -659,7 +659,38 @@ main{flex:1;height:100%;overflow-y:auto;padding:26px 30px 40px;display:flex;flex
 .panel .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#2d1e15;color:#fbf0d9;border:1px solid #8a6b47;padding:10px 18px;border-radius:8px;font-size:14px;z-index:80;opacity:0;transition:opacity .2s;pointer-events:none;max-width:80vw}
 .toast.show{opacity:1}
-@media(max-width:820px){aside{width:200px;min-width:200px}main{padding:16px 12px 30px}.caption{font-size:18px}}
+@media(max-width:820px){
+  html,body{height:auto;min-height:100%;overflow-x:hidden;overflow-y:auto}
+  body{display:block}
+  aside{width:100%;min-width:0;height:auto;border-right:0;border-bottom:1px solid #5b4330}
+  .brand{padding:14px 16px 10px;display:flex;align-items:center;gap:10px}
+  .brand h1{font-size:22px;letter-spacing:3px}
+  .brand p{margin:0;font-size:11px}
+  .side-actions{padding:10px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .side-actions .btn{padding:9px 7px;font-size:13px}
+  .shelf-title{padding:7px 14px 5px}
+  .shelf{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:4px 12px 12px;scroll-snap-type:x proximity}
+  .shelf .book-card{min-width:178px;max-width:178px;margin:0;padding:8px;scroll-snap-align:start}
+  .book-cover{width:34px;height:48px}
+  .book-meta b{font-size:13px}
+  .ancillary-info{border-top:1px solid #4a3628}
+  main{width:auto;height:auto;min-height:70vh;overflow:visible;padding:16px 10px 28px;display:block}
+  .reader{width:100%}
+  .topbar{align-items:flex-start;margin:0 2px 10px;gap:8px}
+  .topbar h2{font-size:24px;letter-spacing:2px;line-height:1.25}
+  .topbar .sub{font-size:11px}
+  .top-actions{gap:5px}
+  .top-actions .btn{padding:6px 7px;font-size:11px;letter-spacing:0}
+  .book{padding:10px 9px 12px;border-radius:5px}
+  .page-head{font-size:11px;margin-bottom:7px}
+  .caption{font-size:16px;line-height:1.8;letter-spacing:.3px;min-height:0;margin:12px 2px 4px;padding:12px 10px}
+  .narration{margin:10px 0 4px;padding:0;background:transparent;border:0}
+  .page-audio{height:34px;margin-top:8px}
+  .controls{margin-top:10px;gap:8px}
+  .pager{font-size:12px;min-width:80px}
+  .nav .btn{padding:7px 9px;font-size:12px}
+  #status{font-size:12px}
+}
 </style>
 </head>
 <body>
