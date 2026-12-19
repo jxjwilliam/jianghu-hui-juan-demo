@@ -594,6 +594,16 @@ aside{width:270px;min-width:270px;height:100%;background:linear-gradient(180deg,
 .demo-list{display:flex;flex-direction:column;gap:3px;max-height:180px;overflow:auto}
 .demo-list a{color:#cdb38d;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
 .demo-list a:hover{color:#fff0ca}
+.ancillary-info{flex:0 0 auto;border-top:1px solid #4a3628;padding:8px 0 6px;opacity:.72}
+.ancillary-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;border:0;background:transparent;color:#a99273;padding:5px 14px;font:inherit;font-size:11px;letter-spacing:2px;text-align:left;cursor:pointer}
+.ancillary-toggle:hover{color:#e3cca7}
+.ancillary-toggle .chevron{font-size:12px;transition:transform .15s ease}
+.ancillary-info.open .chevron{transform:rotate(180deg)}
+.ancillary-details{display:none;max-height:30vh;overflow-y:auto;padding-top:3px}
+.ancillary-info.open .ancillary-details{display:block}
+.ancillary-info .voice-entry,.ancillary-info .demo-entry{margin:4px 14px 9px;background:#261b15;border-color:#493629}
+.ancillary-info .voice-entry b,.ancillary-info .demo-entry b{color:#d2b98e}
+.ancillary-info .btn{font-size:11px;padding:5px 8px}
 .btn{border:1px solid var(--gold);background:linear-gradient(180deg,#b73326,#842018);color:#fff6e6;border-radius:8px;padding:10px 12px;font-size:14px;letter-spacing:1px}
 .btn:hover:not(:disabled){filter:brightness(1.1)}
 .btn.ghost{background:transparent;color:#e9d4ae;border-color:#7d6246}
@@ -659,25 +669,32 @@ main{flex:1;height:100%;overflow-y:auto;padding:26px 30px 40px;display:flex;flex
     <button class="btn" id="btn-create">✦ 随机创作新书</button>
     <button class="btn ghost" id="btn-refresh">刷新书架</button>
   </div>
-  <div class="voice-entry" title="GPT-SoVITS 训练权重目录">
-    <b>声音模型</b>
-    <div>GPT‑SoVITS 权重目录</div>
-    <code>/Users/william.jiang/my-tests/poc-wuxia/yuan_kuocheng-5/</code>
-    <div>当前配音：Qwen3‑TTS · yuan-zh</div>
-  </div>
-  <div class="voice-entry" title="火山引擎工具目录">
-    <b>火山引擎工具</b>
-    <code>/Users/william.jiang/Samsung/playground-2026/Codex/volcengine</code>
-    <div>Seedream 配置与调用工具</div>
-    <button class="btn ghost small" id="btn-volc-path">复制目录路径</button>
-  </div>
-  <div class="demo-entry">
-    <b>参考 Demos</b>
-    <div>在独立页面查看火山引擎 outputs</div>
-    <button class="btn ghost small" id="btn-demo-start">启动并打开 Demos</button>
-  </div>
   <div class="shelf-title">我的书架</div>
   <div class="shelf" id="shelf"></div>
+  <div class="ancillary-info">
+    <button class="ancillary-toggle" id="btn-ancillary" aria-expanded="false">
+      <span>附属信息</span><span class="chevron">⌄</span>
+    </button>
+    <div class="ancillary-details" id="ancillary-details">
+      <div class="voice-entry" title="GPT-SoVITS 训练权重目录">
+        <b>声音模型</b>
+        <div>GPT‑SoVITS 权重目录</div>
+        <code>/Users/william.jiang/my-tests/poc-wuxia/yuan_kuocheng-5/</code>
+        <div>当前配音：Qwen3‑TTS · yuan-zh</div>
+      </div>
+      <div class="voice-entry" title="火山引擎工具目录">
+        <b>火山引擎工具</b>
+        <code>/Users/william.jiang/Samsung/playground-2026/Codex/volcengine</code>
+        <div>Seedream 配置与调用工具</div>
+        <button class="btn ghost small" id="btn-volc-path">复制目录路径</button>
+      </div>
+      <div class="demo-entry">
+        <b>参考 Demos</b>
+        <div>在独立页面查看火山引擎 outputs</div>
+        <button class="btn ghost small" id="btn-demo-start">启动并打开 Demos</button>
+      </div>
+    </div>
+  </div>
 </aside>
 <main id="main">
   <div class="empty">
@@ -706,6 +723,11 @@ main{flex:1;height:100%;overflow-y:auto;padding:26px 30px 40px;display:flex;flex
 const S = {books:[], book:null, idx:0, seedreamEnabled:false, autoplay:false, busy:false, pollTimer:null};
 const $ = id => document.getElementById(id);
 const el = (tag, cls, html) => { const e=document.createElement(tag); if(cls) e.className=cls; if(html!==undefined) e.innerHTML=html; return e; };
+function toggleAncillary(){
+  const panel=$('btn-ancillary').parentElement;
+  const open=panel.classList.toggle('open');
+  $('btn-ancillary').setAttribute('aria-expanded', String(open));
+}
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),3200); }
 async function api(url, method='GET', body){
   const opts={method, headers:{}};
@@ -905,6 +927,7 @@ $('btn-create').onclick=async()=>{
   finally{ S.busy=false; btn.disabled=false; btn.textContent='✦ 随机创作新书'; }
 };
 $('btn-refresh').onclick=()=>loadBooks().then(()=>toast('书架已刷新'));
+$('btn-ancillary').onclick=toggleAncillary;
 $('btn-volc-path').onclick=async()=>{
   const path='/Users/william.jiang/Samsung/playground-2026/Codex/volcengine';
   try{ await navigator.clipboard.writeText(path); toast('已复制火山引擎工具目录路径'); }
